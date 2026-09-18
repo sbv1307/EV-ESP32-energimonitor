@@ -747,8 +747,9 @@ static void PulseInputTask( void* pvParameters) {
 
       updateEmergencyCounters(pulseCounter, subtotalPulseCounter);
 
-      float energyKwh = (float)pulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
-      float subtotalKwh = (float)subtotalPulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
+      // Assign (not redeclare) so the power-decay publish below keeps using fresh values.
+      energyKwh = (float)pulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
+      subtotalKwh = (float)subtotalPulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
 
       updateLatestEnergySnapshot(powerW, energyKwh, subtotalKwh);
       publishMqttEnergy(0.0f, energyKwh, subtotalKwh);
@@ -804,8 +805,9 @@ static void PulseInputTask( void* pvParameters) {
                      saveDeferredDuringOta);
       }
 
-      float energyKwh = (float)pulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
-      float subtotalKwh = 0.0f;
+      // Assign (not redeclare) so the power-decay publish below keeps using fresh values.
+      energyKwh = (float)pulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
+      subtotalKwh = 0.0f;
       updateLatestEnergySnapshot(powerW, energyKwh, subtotalKwh);
       publishMqttEnergy(0.0f, energyKwh, subtotalKwh);
     }
@@ -927,8 +929,9 @@ static void PulseInputTask( void* pvParameters) {
       }
       lastTs = ts;
 
-      float energyKwh = (float)pulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
-      float subtotalKwh = (float)subtotalPulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
+      // Assign (not redeclare) so the power-decay publish below keeps using fresh values.
+      energyKwh = (float)pulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
+      subtotalKwh = (float)subtotalPulseCounter / (float)((TaskParams_t*)pvParameters)->pulse_per_kWh;
       
       updateLatestEnergySnapshot(powerW, energyKwh, subtotalKwh);
       publishMqttEnergy(powerW, energyKwh, subtotalKwh);

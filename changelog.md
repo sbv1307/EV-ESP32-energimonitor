@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [V5.3.2] - 2026-09-18
+
+### Fixed
+
+- **Total/Subtotal energy briefly reverted to stale boot-time values when charging stopped**: `PulseInputTask()` redeclared (shadowed) `energyKwh`/`subtotalKwh` inside three inner blocks instead of updating the task-scope variables, so the power-decay publish path kept using the values from the last boot. Changed the inner redeclarations to assignments so all paths share the same up-to-date values.
+
 ## [V5.3.1] - 2026-09-18
 
 ### Fixed
