@@ -12,6 +12,7 @@
 #include "PulseInputTask.h"
 #include "oled_energy_display.h"
 #include "config.h"
+#include "HardResetPolicy.h"
 #include "LedTask.h"
 #include "PushButtonTask.h"
 
@@ -41,6 +42,9 @@ static bool gHasLastEndEnergy = false;
 static float gLastEndEnergyKwh = 0.0f;
 static uint32_t gCandidateSinceMs = 0;
 static uint32_t gLastSampleMs = 0;
+static SemaphoreHandle_t gChargingSensorMutex = nullptr;
+static portMUX_TYPE gChargingSensorMux = portMUX_INITIALIZER_UNLOCKED;
+static ChargingResetGuard gChargingResetGuard;
 static bool gPendingTeslaDataUpload = false;
 static String gPendingTeslaDataPayload;
 
@@ -296,6 +300,10 @@ void initChargingSession() {
   loadSessionFromNvs();
 
   if (CHARGING_ANALOG_GPIO >= 0) {
+    gChargingSensorMutex = xSemaphoreCreateMutex();
+    if (gChargingSensorMutex == nullptr) {
+      OledEnergyDisplay::showMonitorLine("Charge sensor error");
+    }
     pinMode(CHARGING_ANALOG_GPIO, INPUT);
     analogReadResolution(12); // 0-4095 range for 12-bit ADC
   }
@@ -345,6 +353,34 @@ static int readAcRms(int gpio) {
            : 0;
 }
 
+static bool sampleChargingSensor(int& analogValue) {
+  if (CHARGING_ANALOG_GPIO < 0 || gChargingSensorMutex == nullptr ||
+      xSemaphoreTake(gChargingSensorMutex, pdMS_TO_TICKS(250)) != pdTRUE) {
+    return false;
+  }
+  analogValue = readAcRms(CHARGING_ANALOG_GPIO);
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&gChargingSensorMux);
+  gChargingResetGuard = gChargingResetGuard.observe(isEndCondition(analogValue), now,
+                                                    CHARGING_ANALOG_SAMPLE_INTERVAL_MS * 3);
+  portEXIT_CRITICAL(&gChargingSensorMux);
+  xSemaphoreGive(gChargingSensorMutex);
+  return true;
+}
+
+bool isChargingSensorSafeForHardReset() {
+  int analogValue = 0;
+  if (!sampleChargingSensor(analogValue)) {
+    return false;
+  }
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&gChargingSensorMux);
+  const bool safe = gChargingResetGuard.safe(now, CHARGING_ANALOG_SAMPLE_INTERVAL_MS * 3,
+                                            CHARGING_STOP_RESET_DELAY_MS);
+  portEXIT_CRITICAL(&gChargingSensorMux);
+  return safe;
+}
+
 void handleChargingSession(TaskParams_t* params) {
   if (CHARGING_ANALOG_GPIO < 0) {
     return;
@@ -362,7 +398,10 @@ void handleChargingSession(TaskParams_t* params) {
   }
   gLastSampleMs = nowMs;
 
-  int analogValue = readAcRms(CHARGING_ANALOG_GPIO);
+  int analogValue = 0;
+  if (!sampleChargingSensor(analogValue)) {
+    return;
+  }
 
                                                             #ifdef DEBUG_CHARGING_SESSION
                                                             static int lastSerialLoggedAnalogValue = -1;

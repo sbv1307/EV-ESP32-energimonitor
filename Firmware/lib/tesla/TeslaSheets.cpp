@@ -193,6 +193,7 @@ bool sendTeslaPayloadToGoogleSheets(TaskParams_t* params, TeslaSheetTarget targe
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setRedirectLimit(5);
   if (!http.begin(client, url)) {
+    publishMqttLogStatus("GS upload failed: HTTP begin failed", false);
 
                                                                 #ifdef HEADLESS_DEBUG
                                                                 OledEnergyDisplay::showMonitorLine("GS HTTP begin");
@@ -213,6 +214,8 @@ bool sendTeslaPayloadToGoogleSheets(TaskParams_t* params, TeslaSheetTarget targe
   if (!requestSucceeded) {
     OledEnergyDisplay::showMonitorLine("GS fail HTTP: " + String(httpCode));
     OledEnergyDisplay::showMonitorLine("GS resp: " + responseBody);
+    publishMqttLogStatus((String("GS upload failed. HTTP: ") + httpCode + " (" + HTTPClient::errorToString(httpCode) +
+                          "), resp: " + responseBody.substring(0, 60)).c_str(), false);
 
                                                               #ifdef DEBUG
                                                               Serial.print("Google Sheets upload failed: HTTP GET failed with code ");
@@ -312,6 +315,7 @@ bool passTeslaTelemetryToGoogleSheets(TaskParams_t* params, float energyKwh, con
   portENTER_CRITICAL(&teslaTelemetryTaskStateMux);
   if (teslaTelemetryTaskHandle != nullptr) {
     portEXIT_CRITICAL(&teslaTelemetryTaskStateMux);
+    publishMqttLogStatus("GS telemetry skipped: previous upload task still running", false);
     return false;
   }
   portEXIT_CRITICAL(&teslaTelemetryTaskStateMux);
@@ -336,6 +340,7 @@ bool passTeslaTelemetryToGoogleSheets(TaskParams_t* params, float energyKwh, con
    * as it could indicate memory issues that need to be addressed.
    */
   if (item == nullptr) {
+    publishMqttLogStatus("GS telemetry failed: out of memory", false);
     return false;
   }
 
@@ -353,6 +358,8 @@ bool passTeslaTelemetryToGoogleSheets(TaskParams_t* params, float energyKwh, con
       &teslaTelemetryTaskHandle);
 
   if (result != pdPASS) {
+    publishMqttLogStatus((String("GS task create failed. Free heap: ") + ESP.getFreeHeap() +
+                          ", max block: " + ESP.getMaxAllocHeap()).c_str(), false);
     delete item;
     portENTER_CRITICAL(&teslaTelemetryTaskStateMux);
     teslaTelemetryTaskHandle = nullptr;

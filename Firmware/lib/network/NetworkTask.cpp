@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <time.h>
+#include <esp_timer.h>
 
 #include "NetworkTask.h"
 #include "globals.h"
@@ -11,11 +12,14 @@
 #include "MqttClient.h"
 #include "oled_energy_display.h"
 #include "PushButtonTask.h"
+#include "config.h"
 
 
 
 static TaskHandle_t networkTaskHandle = nullptr;
 static TaskHandle_t wifiConnectionTaskHandle = nullptr;
+static portMUX_TYPE wifiFailureMux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t consecutiveWifiConnectionFailures = 0;
 static constexpr BaseType_t kNetworkTaskCore = 1;
 static constexpr UBaseType_t kNetworkTaskPriority = 2;
 
@@ -92,8 +96,24 @@ static void wifiConnectionTask(void* pvParameters) {
 
   uint8_t connectResult = WiFi.waitForConnectResult(10000);
   if (connectResult != WL_CONNECTED && WiFi.status() != WL_CONNECTED) {
+    portENTER_CRITICAL(&wifiFailureMux);
+    bool reachedResetThreshold = false;
+    if (consecutiveWifiConnectionFailures < WIFI_FAILURES_BEFORE_HARD_RESET) {
+      ++consecutiveWifiConnectionFailures;
+      reachedResetThreshold = consecutiveWifiConnectionFailures == WIFI_FAILURES_BEFORE_HARD_RESET;
+    }
+    portEXIT_CRITICAL(&wifiFailureMux);
     OledEnergyDisplay::showMonitorLine("WiFi conn fail" + String(connectResult));
     OledEnergyDisplay::showMonitorLine("WiFi status: " + String(WiFi.status()));
+    if (reachedResetThreshold) {
+      OledEnergyDisplay::showMonitorLine("WiFi reset pending");
+      const uint64_t uptimeMs = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+      if (uptimeMs < HARD_RESET_BOOT_DELAY_MS) {
+        const uint32_t remainingMinutes =
+            static_cast<uint32_t>((HARD_RESET_BOOT_DELAY_MS - uptimeMs + 59999) / 60000);
+        OledEnergyDisplay::showMonitorLine("Boot wait: " + String(remainingMinutes) + "m");
+      }
+    }
                                                     #ifdef DEBUG
                                                     Serial.println("\nWifiConnectionTask: WiFi connection failed. waitForConnectResult: " + String(connectResult) + ", WiFi status: " + String(WiFi.status()) + "\n");
                                                     #endif
@@ -103,6 +123,9 @@ static void wifiConnectionTask(void* pvParameters) {
     return;
   }
 
+  portENTER_CRITICAL(&wifiFailureMux);
+  consecutiveWifiConnectionFailures = 0;
+  portEXIT_CRITICAL(&wifiFailureMux);
   vTaskDelay(pdMS_TO_TICKS(1000));  // Give some time to settle WiFi connection
   OledEnergyDisplay::showMonitorLine("WiFi connected");
   OledEnergyDisplay::showMonitorLine("IP: " + WiFi.localIP().toString());
@@ -176,4 +199,15 @@ void stopNetworkTask() {
 bool isWifiReconnectNeeded() {
   wl_status_t status = WiFi.status();
   return !isWiFiConnectionActive() && status != WL_NO_SHIELD;
+}
+
+uint32_t getConsecutiveWifiConnectionFailures() {
+  const bool connected = WiFi.status() == WL_CONNECTED;
+  portENTER_CRITICAL(&wifiFailureMux);
+  if (connected) {
+    consecutiveWifiConnectionFailures = 0;
+  }
+  const uint32_t failures = consecutiveWifiConnectionFailures;
+  portEXIT_CRITICAL(&wifiFailureMux);
+  return failures;
 }

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [V5.3.3] - 2026-12-26
+
+### Changed
+
+- **Sketch version** bumped to `V5.3.3` in `Firmware/lib/config/config.h`.
+- Google Sheets upload failures and skipped telemetry tasks are reported to the MQTT status log.
+- Hard-reset requests are stored until MQTT reconnects, then reported to the device's `/log` topic with the number of unreported requests, last trigger, request time (when available), and next-boot outcome. MQTT log timestamps are publication times; MQTT QoS 0 does not provide broker acknowledgment.
+- After 10 consecutive failed Wi-Fi connection attempts, request a hard reset if Wi-Fi is still disconnected. The OLED reports when recovery is pending.
+- All hard resets wait at least 90 minutes after boot and require 60 seconds of regularly sampled low current-sensor readings, independently of Tesla telemetry. A fresh sensor reading is checked before reset; missing or stale readings defer it. Wi-Fi recovery is cancelled if the connection returns.
+- The current threshold and sensor wiring must be verified on the installation: charging below the detection threshold or a disconnected sensor cannot be reliably distinguished from no charging.
+
 ## [V5.3.2] - 2026-09-18
 
 ### Fixed

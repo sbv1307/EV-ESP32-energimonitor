@@ -7,12 +7,16 @@
 #include "TeslaSheets.h"
 #include "ChargingSession.h"
 #include "config.h"
+#include "HardResetPolicy.h"
 #include "LedTask.h"
 #include "OtaService.h"
 #include "oled_energy_display.h"
+#include "NetworkTask.h"
 
 #include <Preferences.h>
+#include <WiFi.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 
 #define SAVE_INTERVAL_MS 60000  // Save to NVS every 60 seconds
 
@@ -709,16 +713,47 @@ static void PulseInputTask( void* pvParameters) {
     }
     portEXIT_CRITICAL(&ResetMux);
 
+    bool wifiRecoveryReset = false;
+    if (!shouldReset &&
+        wifiHardResetNeeded(getConsecutiveWifiConnectionFailures(), WIFI_FAILURES_BEFORE_HARD_RESET,
+                            WiFi.status() == WL_CONNECTED)) {
+      shouldReset = true;
+      resetType = RESET_HARD;
+      wifiRecoveryReset = true;
+    }
+
+    if (shouldReset && resetType == RESET_HARD &&
+        (isOtaInProgress() ||
+         !hardResetBootDelayElapsed(static_cast<uint64_t>(esp_timer_get_time() / 1000),
+                                    HARD_RESET_BOOT_DELAY_MS) ||
+         isChargingSessionCharging() ||
+         !isChargingSensorSafeForHardReset() ||
+         (wifiRecoveryReset && WiFi.status() == WL_CONNECTED))) {
+      shouldReset = false;
+    }
+
     if (shouldReset) {
       saveToNVS(pulseCounter, subtotalPulseCounter);
       saveCostToNVS(lastChargeCost, dailyCost, monthlyCost, quarterlyCost);
+      if (resetType == RESET_HARD &&
+          (isOtaInProgress() || isChargingSessionCharging() || !isChargingSensorSafeForHardReset() ||
+           (wifiRecoveryReset && WiFi.status() == WL_CONNECTED))) {
+        continue;
+      }
       // Any requested reset is intentional: mark the next boot as controlled so the
       // uncontrolled-boot safety net does not fire again after it (also prevents a
       // reset loop when the hard-reset hardware fails and the fallback below fires).
       saveControlledPowerCycleToNVS(true);
       if (resetType == RESET_HARD) {
+        if (wifiRecoveryReset) {
+          OledEnergyDisplay::showMonitorLine("WiFi hard reset");
+        }
         // Record the cause before power-cycling so the next boot reports HARD_RESET even
         // though a real power cycle comes back as ESP_RST_POWERON.
+        if (!recordHardResetReport(wifiRecoveryReset)) {
+          OledEnergyDisplay::showMonitorLine("Reset report NVS fail");
+          Serial.println("Hard-reset report: failed to save request");
+        }
         markBootResetCause(BOOT_CAUSE_HARD, false);
         if (HARD_RESET_GPIO >= 0) {
           digitalWrite(HARD_RESET_GPIO, HIGH); // Trigger external power-cycle hardware

@@ -547,6 +547,56 @@ bool clearMqttError() {
   return mqttEnqueuePublish(topic.c_str(), "", true);
 }
 
+static void publishPendingHardResetReport() {
+  static uint32_t lastAttemptMs = 0;
+  static bool attempted = false;
+  if (!mqttClient.connected()) {
+    return;
+  }
+  const uint32_t now = millis();
+  if (attempted && now - lastAttemptMs < 5000) {
+    return;
+  }
+  attempted = true;
+  lastAttemptMs = now;
+  HardResetReport report{};
+  if (!getHardResetReport(report) || !hardResetReportReady(report, mqttClient.connected())) {
+    return;
+  }
+
+  char timestamp[32] = {};
+  formatLogTimestamp(timestamp, sizeof(timestamp));
+  char requestTime[32] = "unknown";
+  if (report.lastRequestEpoch != 0) {
+    const time_t requestEpoch = static_cast<time_t>(report.lastRequestEpoch);
+    struct tm requestTimeInfo;
+    if (localtime_r(&requestEpoch, &requestTimeInfo) != nullptr) {
+      strftime(requestTime, sizeof(requestTime), "%Y-%m-%d %H:%M:%S", &requestTimeInfo);
+    }
+  }
+  const char* outcome = report.outcome == HARD_RESET_REPORT_POWER_ON ? "power-on boot" :
+                        report.outcome == HARD_RESET_REPORT_SOFTWARE ? "software restart fallback" :
+                        "other or unknown boot outcome";
+  const String topic = String(MQTT_PREFIX) + mqttDeviceNameWithMac + MQTT_LOG_SUFFIX;
+  char payload[256] = {};
+  snprintf(payload, sizeof(payload), "%s - Hard reset report: %lu unreported request(s); last trigger: %s",
+           timestamp, static_cast<unsigned long>(report.count),
+           report.wifiRecovery ? "WiFi recovery" : "other hard reset request");
+  if (!mqttClient.publish(topic.c_str(), payload, false)) {
+    Serial.println("Hard-reset report: MQTT publish failed; will retry");
+    return;
+  }
+  snprintf(payload, sizeof(payload), "%s - Last hard reset request time: %s; next boot: %s",
+           timestamp, requestTime, outcome);
+  if (!mqttClient.publish(topic.c_str(), payload, false)) {
+    Serial.println("Hard-reset report: MQTT publish failed; will retry");
+    return;
+  }
+  if (!acknowledgeHardResetReport(report)) {
+    Serial.println("Hard-reset report: acknowledgment failed or report changed; will retry");
+  }
+}
+
 bool publishMqttSetCommand(const char* jsonPayload, bool retain) {
   if (!jsonPayload || !mqttQueue || mqttDeviceNameWithMac.length() == 0) {
     return false;
@@ -607,6 +657,8 @@ void mqttLoop(TaskParams_t* params) {
   }
 
   mqttClient.loop();
+
+  publishPendingHardResetReport();
 
   if (mqttOfflineStatusPending && publishMqttOnlineStatus(false)) {
     mqttOfflineStatusPending = false;

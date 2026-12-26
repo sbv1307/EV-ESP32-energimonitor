@@ -6,7 +6,7 @@
 #define GOOGLE_SHEETS_ENABLED 1
 #endif
 
-constexpr char SKETCH_VERSION[] = "EV-charging ESP32 MQTT monitor interface - V5.3.2";
+constexpr char SKETCH_VERSION[] = "EV-charging ESP32 MQTT monitor interface - V5.3.3";
 
 /*
  * About NVS (Non-Volatile Storage)
@@ -93,13 +93,15 @@ constexpr uint32_t HARD_RESET_FALLBACK_TIMEOUT_MS = 15000; // Grace period after
                                                             // within this time, PulseInputTask falls back to esp_restart()
                                                             // so a RESET_HARD request can never hang forever (issue #24).
 constexpr uint32_t CHARGING_STOP_RESET_DELAY_MS = 60000; // Wait 60s after charging stops before a queued reset is allowed to fire.
-constexpr uint32_t UNCONTROLLED_BOOT_HARD_RESET_DELAY_MINUTES = 10; // Delay before forcing RESET_HARD after uncontrolled boot.
+constexpr uint64_t HARD_RESET_BOOT_DELAY_MS = 90ULL * 60 * 1000; // Protect the network's power-restoration period.
+constexpr uint32_t WIFI_FAILURES_BEFORE_HARD_RESET = 10;
+constexpr uint32_t UNCONTROLLED_BOOT_HARD_RESET_DELAY_MINUTES = 10; // Delay before requesting RESET_HARD after uncontrolled boot.
 // The Direct Reset hardware (Q1 circuit) was fixed 2026-09-06 and directResetTask is
 // re-enabled (ENABLE_DIRECT_RESET=1), so "controlled_pwr" has a live writer again and this
 // safety net is intentionally active. A RESET_HARD request can no longer hang the device:
 // PulseInputTask falls back to esp_restart() when the power-cycle hardware does not respond
-// within HARD_RESET_FALLBACK_TIMEOUT_MS, and intentional reboots (requestReset, OTA) mark
-// the next boot as controlled so this net does not re-fire after them.
+// within HARD_RESET_FALLBACK_TIMEOUT_MS. Hard reset requests also wait for the boot delay
+// and charging-sensor guard. Intentional reboots mark the next boot as controlled.
 constexpr bool UNCONTROLLED_BOOT_HARD_RESET_ENABLED = true;
 
 // TEMPORARY diagnostic logging; set to false to stop publishing PULSE_DIAG to MQTT.

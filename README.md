@@ -5,10 +5,9 @@ home EV charging. The firmware counts meter pulses, calculates instantaneous
 power, detects charging sessions, and publishes energy, cost, Tesla, and device
 status data.
 
-## Current Release:  V5.3.2
+## Current Firmware Version: V5.3.3
 
-V5.3.2 is the current production firmware baseline. See [changelog.md](changelog.md)
-for the release history.
+See [changelog.md](changelog.md) for the release history.
 
 ### Features
 
@@ -34,6 +33,8 @@ for the release history.
 - MQTT soft reset and hard reset commands, boot-cause reporting, persistent
    reset diagnostics, and a software fallback if the external hard-reset
    circuit does not power-cycle the board.
+- Wi-Fi recovery after repeated connection failures, with boot-delay and
+   current-sensor safeguards for hard resets.
 - OTA updates through PlatformIO. MQTT, relevant interrupts, OLED updates, and
    persistent pulse/cost state are coordinated during an update.
 
@@ -91,6 +92,17 @@ The total-energy command sets the meter reading in kWh. `smartChg` accepts
 `on` or `off`; `reset` accepts `soft` or `hard`. Price values use the configured
 currency and are normally supplied by the Home Assistant/Tesla integration.
 
+After 10 consecutive failed Wi-Fi connection attempts, the device requests a
+hard reset if Wi-Fi remains disconnected. All hard resets wait at least 90
+minutes after boot and for 60 seconds of regularly sampled low current-sensor
+readings. A pending Wi-Fi recovery reset is cancelled if Wi-Fi reconnects.
+The existing uncontrolled-boot reset also waits for these safeguards.
+
+Hard-reset reports are stored across reboots and sent to `/log` after MQTT
+connects. They include the number of unreported requests and the last trigger,
+request time (if known), and boot outcome. The MQTT log timestamp is the
+publication time; QoS 0 does not guarantee broker receipt.
+
 Button-driven changes (EV charging toggle, smart-charging toggle, and the
 low-price charging level) are published as JSON payloads to
 `homeassistant/<device-name>/ev-e-monitor/button`:
@@ -132,7 +144,9 @@ Other default GPIO assignments are:
 
 Charging detection uses an ADC1 pin because ADC2 cannot be used reliably while
 Wi-Fi is active. Tune the analog threshold and hysteresis in
-`Firmware/lib/config/config.h` for the installed current sensor.
+`Firmware/lib/config/config.h` for the installed current sensor. Charging below
+the detection threshold or a disconnected sensor can appear idle, so verify
+the sensor and wiring before relying on the hard-reset charging safeguard.
 
 ## Google Sheets and Tesla Authentication
 

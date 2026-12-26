@@ -4,6 +4,7 @@ extern int systemState;
 */
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
+#include "../config/HardResetReport.h"
 
 // Task parameter structure
 typedef struct {
@@ -74,3 +75,7 @@ enum BootResetCause_t : uint8_t {
   BOOT_CAUSE_SOFT = 4,   // RESET_SOFT was requested (e.g. MQTT reset command)
 };
 extern volatile uint8_t gBootResetCause;
+
+bool recordHardResetReport(bool wifiRecovery);
+bool getHardResetReport(HardResetReport& report);
+bool acknowledgeHardResetReport(const HardResetReport& report);
